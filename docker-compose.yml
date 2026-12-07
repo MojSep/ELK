@@ -1,0 +1,98 @@
+﻿services:
+  elasticsearch:
+    image: hub.hamdocker.ir/library/elasticsearch:8.19.0
+    container_name: es01
+    environment:
+      - node.name=es01
+      - cluster.name=elk-lab
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - bootstrap.memory_lock=true
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - elk-net
+
+  kibana:
+    image: hub.hamdocker.ir/library/kibana:8.19.0
+    container_name: kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - SERVER_NAME=kibana
+    ports:
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - elk-net
+
+  logstash:
+    image: hub.hamdocker.ir/library/logstash:8.19.0
+    container_name: logstash
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+
+
+    ports:
+      - "5044:5044"
+      - "5000:5000/tcp"
+      - "5000:5000/udp"
+      - "9600:9600"
+    environment:
+      - LS_JAVA_OPTS=-Xms512m -Xmx512m
+      - MONITORING_ENABLED=false
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - elk-net
+
+
+
+  nginx:
+    image: hub.hamdocker.ir/library/nginx:latest
+    container_name: nginx
+    ports:
+      - "80:80"
+    networks:
+      - elk-net
+
+  filebeat:
+    image: hub.hamdocker.ir/elastic/filebeat:8.19.0
+    container_name: filebeat
+    user: root
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro      # ← اضافه شد
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - filebeat-data:/usr/share/filebeat/data
+    depends_on:
+      - nginx
+      - logstash
+    networks:
+      - elk-net
+
+
+volumes:
+  esdata:
+  nginx-logs:
+  filebeat-data:
+
+networks:
+  elk-net:
+    driver: bridge
